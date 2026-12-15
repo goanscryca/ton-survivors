@@ -531,7 +531,7 @@
 
       const q = (typeof window.getUniverseQuestion === 'function')
         ? window.getUniverseQuestion(rng, i)
-        : (i < pool.length ? pool[i] : generateProceduralQuestion(rng));
+        : QUESTIONS[i % QUESTIONS.length];
       nodes.push({
         id: i,
         x, y,
