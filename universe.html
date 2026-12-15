@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Космический Захват — Карта Вселенной</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="questions.js"></script>
   <style>
     :root {
       --bg: #050814;
@@ -506,8 +507,17 @@
       });
     }
 
-    // Generate 55 Points of Interest
-    const count = 55;
+    // Prepare shuffled question pool from questions.js + fallback
+    const pool = (window.UNIVERSE_QUESTIONS && window.UNIVERSE_QUESTIONS.length)
+      ? window.UNIVERSE_QUESTIONS.slice()
+      : QUESTIONS.slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+
+    // Generate 100 Points of Interest
+    const count = 100;
     for (let i = 0; i < count; i++) {
       const t = OBJECT_TYPES[Math.floor(rng() * OBJECT_TYPES.length)];
       let x, y, tries = 0;
@@ -517,9 +527,9 @@
         x = Math.cos(angle) * dist;
         y = Math.sin(angle) * dist;
         tries++;
-      } while (tries < 30 && nodes.some(n => Math.hypot(n.x - x, n.y - y) < 110));
+      } while (tries < 30 && nodes.some(n => Math.hypot(n.x - x, n.y - y) < 95));
 
-      const q = i < QUESTIONS.length ? QUESTIONS[i] : generateProceduralQuestion(rng);
+      const q = i < pool.length ? pool[i] : generateProceduralQuestion(rng);
       nodes.push({
         id: i,
         x, y,
