@@ -562,6 +562,17 @@
     currentTurn = 1;
     cam = { x: 0, y: 0, zoom: 0.85 };
     updateHUD();
+
+    if (typeof window.loadUniversePack === 'function') {
+      window.loadUniversePack(seed, makeRng, (pack) => {
+        if (seed !== roomSeed) return;
+        for (let i = 0; i < nodes.length && i < pack.length; i++) {
+          if (nodes[i].owner === 0) {
+            nodes[i].question = pack[i];
+          }
+        }
+      });
+    }
   }
 
   // --- Canvas Rendering ---
