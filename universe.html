@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Космический Захват — Карта Вселенной</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #050814;
+      --panel: rgba(12, 18, 38, 0.88);
+      --panel-border: rgba(100, 160, 255, 0.22);
+      --text: #eef4ff;
+      --muted: #8fa4cc;
+      --p1: #38bdf8;
+      --p1-glow: rgba(56, 189, 248, 0.45);
+      --p2: #f43f5e;
+      --p2-glow: rgba(244, 63, 94, 0.45);
+      --gold: #fbbf24;
+      --ok: #22c55e;
+      --bad: #ef4444;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      user-select: none;
+    }
+
+    #universeCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; touch-action: none; cursor: grab;
+    }
+    #universeCanvas:active { cursor: grabbing; }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      pointer-events: none; z-index: 10;
+    }
+    .hud-card {
+      pointer-events: auto;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 8px 12px;
+      display: flex; align-items: center; gap: 10px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .player-badge {
+      display: flex; align-items: center; gap: 8px;
+      padding: 4px 8px; border-radius: 10px;
+      transition: all 0.2s ease;
+    }
+    .player-badge.active-p1 {
+      background: rgba(56, 189, 248, 0.16);
+      box-shadow: 0 0 0 1.5px var(--p1);
+    }
+    .player-badge.active-p2 {
+      background: rgba(244, 63, 94, 0.16);
+      box-shadow: 0 0 0 1.5px var(--p2);
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .dot-p1 { background: var(--p1); box-shadow: 0 0 8px var(--p1); }
+    .dot-p2 { background: var(--p2); box-shadow: 0 0 8px var(--p2); }
+    .p-name { font-size: 12px; font-weight: 600; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .p-score { font-size: 14px; font-weight: 800; color: var(--gold); }
+
+    .hud-actions { display: flex; gap: 6px; pointer-events: auto; }
+    .icon-btn {
+      width: 38px; height: 38px; border-radius: 12px;
+      background: var(--panel); border: 1px solid var(--panel-border);
+      color: var(--text); font-size: 16px; display: grid; place-items: center;
+      cursor: pointer; backdrop-filter: blur(12px);
+    }
+    .icon-btn:active { transform: scale(0.94); }
+
+    /* Bottom controls */
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 10px; right: 10px;
+      display: flex; align-items: flex-end; justify-content: space-between;
+      pointer-events: none; z-index: 10;
+    }
+    .mode-pill {
+      pointer-events: auto;
+      background: var(--panel); border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px); border-radius: 14px;
+      padding: 8px 12px; font-size: 12px; color: var(--muted);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .mode-pill strong { color: var(--text); }
+    .zoom-controls {
+      pointer-events: auto;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(3, 6, 16, 0.76);
+      backdrop-filter: blur(8px); z-index: 30;
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 440px; max-height: 90vh; overflow-y: auto;
+      background: #0c1326; border: 1px solid rgba(110, 168, 254, 0.28);
+      border-radius: 20px; padding: 18px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.65);
+      animation: popIn 0.18s ease-out;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.95) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 12px;
+    }
+    .obj-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); font-size: 12px; font-weight: 600;
+    }
+    .close-btn {
+      background: rgba(255,255,255,0.08); border: none; color: var(--text);
+      width: 32px; height: 32px; border-radius: 10px; font-size: 16px; cursor: pointer;
+    }
+
+    .obj-visual {
+      width: 100%; height: 110px; border-radius: 14px;
+      background: radial-gradient(circle at center, rgba(56,189,248,0.14), rgba(5,8,20,0.95));
+      border: 1px solid rgba(255,255,255,0.08);
+      margin-bottom: 12px; display: block;
+    }
+
+    .q-meta {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; color: var(--muted); margin-bottom: 8px;
+    }
+    .q-text {
+      font-size: 16px; font-weight: 600; line-height: 1.4; margin-bottom: 14px;
+    }
+
+    .options-list { display: flex; flex-direction: column; gap: 8px; }
+    .opt-btn {
+      width: 100%; text-align: left; padding: 12px 14px;
+      border-radius: 12px; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.04); color: var(--text);
+      font-size: 14px; font-weight: 500; cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .opt-btn:hover { background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.45); }
+    .opt-btn.correct { background: rgba(34,197,94,0.22); border-color: var(--ok); }
+    .opt-btn.wrong { background: rgba(239,68,68,0.22); border-color: var(--bad); }
+
+    .input-row { display: flex; gap: 8px; margin-top: 6px; }
+    .text-input {
+      flex: 1; padding: 12px 14px; border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(0,0,0,0.35);
+      color: var(--text); font-size: 15px; outline: none;
+    }
+    .text-input:focus { border-color: var(--p1); }
+
+    .primary-btn {
+      padding: 12px 16px; border-radius: 12px; border: none;
+      background: linear-gradient(135deg, #2563eb, #38bdf8);
+      color: #fff; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    .primary-btn.secondary {
+      background: rgba(255,255,255,0.09); color: var(--text);
+    }
+
+    .slider-wrap { margin: 10px 0 14px; }
+    .slider-val {
+      text-align: center; font-size: 22px; font-weight: 800; color: var(--gold);
+      margin-bottom: 8px;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--p1); }
+
+    .result-box {
+      margin-top: 12px; padding: 12px; border-radius: 12px;
+      font-size: 13px; line-height: 1.45; display: none;
+    }
+    .result-box.show { display: block; }
+    .result-box.ok { background: rgba(34,197,94,0.15); border: 1px solid rgba(34,197,94,0.4); }
+    .result-box.bad { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.4); }
+
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+    .tab-btn {
+      flex: 1; padding: 9px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.04); color: var(--muted);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56,189,248,0.18); color: var(--text); border-color: var(--p1);
+    }
+
+    .lb-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.04);
+      margin-bottom: 8px; font-size: 13px;
+    }
+    .lb-rank { font-weight: 800; color: var(--gold); width: 26px; }
+
+    .toast {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: rgba(12, 19, 38, 0.95); border: 1px solid var(--p1);
+      color: var(--text); padding: 8px 14px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; z-index: 50;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+<canvas id="universeCanvas"></canvas>
+
+<div class="hud-top">
+  <div class="hud-card">
+    <div class="player-badge active-p1" id="badgeP1">
+      <span class="dot dot-p1"></span>
+      <div>
+        <div class="p-name" id="nameP1">Игрок 1</div>
+        <div class="p-score" id="scoreP1">0</div>
+      </div>
+    </div>
+    <div style="color:var(--muted); font-size:12px; font-weight:700;">VS</div>
+    <div class="player-badge" id="badgeP2">
+      <span class="dot dot-p2"></span>
+      <div>
+        <div class="p-name" id="nameP2">Игрок 2</div>
+        <div class="p-score" id="scoreP2">0</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-actions">
+    <button class="icon-btn" id="btnLeaderboard" title="Рейтинг">🏆</button>
+    <button class="icon-btn" id="btnMenu" title="Режим и друзья">⚙️</button>
+  </div>
+</div>
+
+<div class="hud-bottom">
+  <div class="mode-pill" id="modePill">
+    <span>Ход: <strong id="turnLabel">Игрок 1</strong></span>
+    <span>•</span>
+    <span id="capturedCount">0 / 0 точек</span>
+  </div>
+  <div class="zoom-controls">
+    <button class="icon-btn" id="btnZoomIn">＋</button>
+    <button class="icon-btn" id="btnZoomOut">－</button>
+    <button class="icon-btn" id="btnCenter">🎯</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Question Modal -->
+<div class="modal-backdrop" id="questionModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="obj-badge" id="qObjBadge">🪐 Планета</div>
+      <button class="close-btn" id="closeQModal">✕</button>
+    </div>
+    <canvas class="obj-visual" id="objPreviewCanvas" width="400" height="110"></canvas>
+    <div class="q-meta">
+      <span id="qCategory">Астрономия</span>
+      <span id="qReward" style="color:var(--gold); font-weight:700;">+150 очков</span>
+    </div>
+    <div class="q-text" id="qText">Загрузка вопроса...</div>
+    <div id="qInteractive"></div>
+    <div class="result-box" id="qResult"></div>
+  </div>
+</div>
+
+<!-- Menu / Modes / Invite Modal -->
+<div class="modal-backdrop" id="menuModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div style="font-size:17px; font-weight:800;">🌌 Космический Захват</div>
+      <button class="close-btn" id="closeMenuModal">✕</button>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="modes">Режимы</button>
+      <button class="tab-btn" data-tab="invite">Друзья</button>
+      <button class="tab-btn" data-tab="about">Объекты</button>
+    </div>
+
+    <div id="tab-modes">
+      <p style="font-size:13px; color:var(--muted); margin-top:0;">
+        Захватывайте точки интересов во вселенной, отвечая на вопросы. Захваченную точку можно <strong>перехватить</strong> у соперника с бонусом +50% очков!
+      </p>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button class="primary-btn" id="modeHotseat">👥 Дуэль на одном экране (2 игрока)</button>
+        <button class="primary-btn secondary" id="modeAI">🤖 Дуэль против Командора ИИ</button>
+        <button class="primary-btn secondary" id="btnNewUniverse">🔄 Новая карта вселенной</button>
+      </div>
+    </div>
+
+    <div id="tab-invite" style="display:none;">
+      <p style="font-size:13px; color:var(--muted); margin-top:0;">
+        Поделитесь кодом сектора с другом — у вас обоих откроется одинаковая карта вселенной с теми же точками и вопросами!
+      </p>
+      <div class="input-row" style="margin-bottom:10px;">
+        <input class="text-input" id="roomCodeInput" readonly />
+        <button class="primary-btn" id="btnCopyRoom">Копировать</button>
+      </div>
+      <button class="primary-btn secondary" style="width:100%;" id="btnShareTg">✈️ Отправить приглашение в Telegram</button>
+    </div>
+
+    <div id="tab-about" style="display:none; font-size:13px; color:var(--muted); line-height:1.5;">
+      <div>🛰️ <strong>Станция</strong> — 100 очков</div>
+      <div>🪨 <strong>Пояс астероидов</strong> — 120 очков</div>
+      <div>🪐 <strong>Планета</strong> — 150 очков</div>
+      <div>🚀 <strong>Шаттл / Корабль</strong> — 180 очков</div>
+      <div>⭐ <strong>Звезда</strong> — 200 очков</div>
+      <div>☄️ <strong>Комета</strong> — 250 очков</div>
+      <div>🌌 <strong>Туманность</strong> — 300 очков</div>
+      <div>🌀 <strong>Галактика</strong> — 400 очков</div>
+      <div>💫 <strong>Пульсар</strong> — 500 очков</div>
+      <div>🌟 <strong>Нейтронная звезда</strong> — 600 очков</div>
+      <div>🔥 <strong>Квазар</strong> — 800 очков</div>
+    </div>
+  </div>
+</div>
+
+<!-- Leaderboard Modal -->
+<div class="modal-backdrop" id="lbModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div style="font-size:17px; font-weight:800;">🏆 Рейтинг исследователей</div>
+      <button class="close-btn" id="closeLbModal">✕</button>
+    </div>
+    <div id="lbList"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+  }
+
+  // --- Seeded RNG ---
+  function hashStr(str) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function makeRng(seedStr) {
+    let s = hashStr(seedStr) || 123456789;
+    return () => {
+      s ^= s << 13; s >>>= 0;
+      s ^= s >>> 17; s >>>= 0;
+      s ^= s << 5; s >>>= 0;
+      return (s >>> 0) / 4294967296;
+    };
+  }
+
+  // --- Object Types ---
+  const OBJECT_TYPES = [
+    { id: 'station',  name: 'Орбитальная станция', icon: '🛰️', points: 100, radius: 14, color: '#94a3b8' },
+    { id: 'asteroid', name: 'Пояс астероидов',     icon: '🪨', points: 120, radius: 15, color: '#a8a29e' },
+    { id: 'planet',   name: 'Планета',             icon: '🪐', points: 150, radius: 18, color: '#38bdf8' },
+    { id: 'ship',     name: 'Космический корабль', icon: '🚀', points: 180, radius: 14, color: '#e2e8f0' },
+    { id: 'star',     name: 'Звезда',              icon: '⭐', points: 200, radius: 19, color: '#fde047' },
+    { id: 'comet',    name: 'Комета',              icon: '☄️', points: 250, radius: 15, color: '#67e8f9' },
+    { id: 'nebula',   name: 'Туманность',          icon: '🌌', points: 300, radius: 24, color: '#c084fc' },
+    { id: 'galaxy',   name: 'Галактика',           icon: '🌀', points: 400, radius: 26, color: '#818cf8' },
+    { id: 'pulsar',   name: 'Пульсар',             icon: '💫', points: 500, radius: 18, color: '#2dd4bf' },
+    { id: 'neutron',  name: 'Нейтронная звезда',   icon: '🌟', points: 600, radius: 17, color: '#f472b6' },
+    { id: 'quasar',   name: 'Квазар',              icon: '🔥', points: 800, radius: 22, color: '#fb923c' },
+  ];
+
+  // --- Rich Russian Question Bank ---
+  const QUESTIONS = [
+    // Астрономия
+    { cat: 'Астрономия', type: 'quiz', q: 'Какая планета Солнечной системы имеет самую высокую температуру поверхности?', opts: ['Меркурий', 'Венера', 'Марс', 'Юпитер'], ans: 1, info: 'Из-за плотной атмосферы из CO₂ на Венере около +465 °C.' },
+    { cat: 'Астрономия', type: 'quiz', q: 'Как называется ближайшая к Солнцу звезда?', opts: ['Сириус', 'Проксима Центавра', 'Бетельгейзе', 'Альтаир'], ans: 1, info: 'Проксима Центавра находится в 4,24 световых годах от нас.' },
+    { cat: 'Астрономия', type: 'quiz', q: 'Что такое пульсар?', opts: ['Вращающаяся нейтронная звезда', 'Стадия гибели красного гиганта', 'Скопление тёмной материи', 'Ядро молодой галактики'], ans: 0, info: 'Пульсары испускают узкие пучки радиоволн при быстром вращении.' },
+    { cat: 'Астрономия', type: 'quiz', q: 'Какой спутник Юпитера покрыт ледяной корой с подлёдным океаном?', opts: ['Ио', 'Европа', 'Титан', 'Тритон'], ans: 1, info: 'Европа — один из главных кандидатов на наличие внеземной жизни.' },
+    { cat: 'Астрономия', type: 'text', q: 'Назовите самую большую планету Солнечной системы.', ans: ['юпитер'], info: 'Масса Юпитера больше массы всех остальных планет вместе взятых.' },
+    { cat: 'Астрономия', type: 'text', q: 'Как называется наша галактика?', ans: ['млечный путь'], info: 'Млечный Путь содержит от 100 до 400 миллиардов звёзд.' },
+    { cat: 'Астрономия', type: 'precision', q: 'Сколько минут (примерно) свет идёт от Солнца до Земли?', min: 1, max: 30, step: 0.5, ans: 8.3, tol: 2.5, unit: 'мин', info: 'Точное среднее время — около 8 минут 19 секунд (8,3 мин).' },
+    { cat: 'Астрономия', type: 'precision', q: 'В каком году Юрий Гагарин совершил первый полёт в космос?', min: 1945, max: 1980, step: 1, ans: 1961, tol: 3, unit: 'г.', info: '12 апреля 1961 года на корабле «Восток-1».' },
+    // Физика
+    { cat: 'Физика', type: 'quiz', q: 'Чему примерно равна скорость света в вакууме?', opts: ['300 000 км/с', '150 000 км/с', '30 000 км/с', '1 000 000 км/с'], ans: 0, info: 'Точное значение — 299 792 458 м/с.' },
+    { cat: 'Физика', type: 'quiz', q: 'Какая частица не имеет электрического заряда?', opts: ['Протон', 'Электрон', 'Нейтрон', 'Позитрон'], ans: 2, info: 'Нейтрон электрически нейтрален.' },
+    { cat: 'Физика', type: 'quiz', q: 'В каких единицах измеряется электрическое сопротивление?', opts: ['Ватт', 'Ом', 'Вольт', 'Ампер'], ans: 1, info: 'Названо в честь немецкого физика Георга Ома.' },
+    { cat: 'Физика', type: 'text', q: 'Какой учёный сформулировал три закона механики и закон всемирного тяготения?', ans: ['ньютон', 'исаак ньютон'], info: 'Исаак Ньютон опубликовал их в «Математических началах натуральной философии».' },
+    { cat: 'Физика', type: 'precision', q: 'Какова температура абсолютного нуля по шкале Цельсия (в °C)?', min: -350, max: -150, step: 1, ans: -273, tol: 15, unit: '°C', info: 'Абсолютный ноль равен -273,15 °C.' },
+    { cat: 'Физика', type: 'precision', q: 'Чему равно ускорение свободного падения у поверхности Земли (м/с²)?', min: 1, max: 20, step: 0.1, ans: 9.8, tol: 1.5, unit: 'м/с²', info: 'Стандартное значение g ≈ 9,81 м/с².' },
+    // Математика
+    { cat: 'Математика', type: 'quiz', q: 'Чему равна сумма углов любого треугольника на плоскости?', opts: ['90°', '180°', '270°', '360°'], ans: 1, info: 'В евклидовой геометрии сумма углов треугольника всегда 180°.' },
+    { cat: 'Математика', type: 'quiz', q: 'Какое из этих чисел является простым?', opts: ['51', '57', '59', '63'], ans: 2, info: '59 делится только на 1 и на 59 (51=3×17, 57=3×19, 63=7×9).' },
+    { cat: 'Математика', type: 'text', q: 'Чему равен квадратный корень из 144?', ans: ['12'], info: '12 × 12 = 144.' },
+    { cat: 'Математика', type: 'precision', q: 'Укажите значение числа Пи (π) с точностью до сотых.', min: 2.5, max: 4.0, step: 0.01, ans: 3.14, tol: 0.1, unit: '', info: 'π ≈ 3,14159...' },
+    // История
+    { cat: 'История', type: 'quiz', q: 'В каком году был запущен первый искусственный спутник Земли «Спутник-1»?', opts: ['1955', '1957', '1961', '1969'], ans: 1, info: '4 октября 1957 года в СССР.' },
+    { cat: 'История', type: 'quiz', q: 'Кто стал первым человеком, ступившим на Луну?', opts: ['Базз Олдрин', 'Нил Армстронг', 'Майкл Коллинз', 'Алан Шепард'], ans: 1, info: 'Нил Армстронг в миссии «Аполлон-11» (1969).' },
+    { cat: 'История', type: 'text', q: 'Как назывался первый космический корабль с человеком на борту?', ans: ['восток-1', 'восток 1', 'восток'], info: 'Корабль «Восток-1» стартовал 12 апреля 1961 года.' },
+    { cat: 'История', type: 'precision', q: 'В каком году человек впервые высадился на Луну?', min: 1955, max: 1985, step: 1, ans: 1969, tol: 3, unit: 'г.', info: '20 июля 1969 года.' },
+    // География
+    { cat: 'География', type: 'quiz', q: 'Какой океан является самым глубоким на Земле?', opts: ['Атлантический', 'Индийский', 'Тихий', 'Северный Ледовитый'], ans: 2, info: 'Марианская впадина в Тихом океане достигает ~10 994 м.' },
+    { cat: 'География', type: 'quiz', q: 'Какая река считается самой длинной в мире?', opts: ['Амазонка', 'Нил', 'Янцзы', 'Миссисипи'], ans: 0, info: 'Амазонка и Нил спорят за первое место, но современные измерения чаще отдают первенство Амазонке (~6992 км).' },
+    { cat: 'География', type: 'text', q: 'Назовите самую высокую горную вершину Земли.', ans: ['эверест', 'джомолунгма'], info: 'Высота Эвереста (Джомолунгмы) — 8848,86 м.' },
+    { cat: 'География', type: 'precision', q: 'Какова длина экватора Земли (в тыс. км)?', min: 20, max: 60, step: 1, ans: 40, tol: 4, unit: 'тыс. км', info: 'Длина экватора составляет около 40 075 км.' }
+  ];
+
+  // Procedural math/physics generator so questions never run out
+  function generateProceduralQuestion(rng) {
+    const mode = Math.floor(rng() * 3);
+    if (mode === 0) {
+      const a = 12 + Math.floor(rng() * 45);
+      const b = 11 + Math.floor(rng() * 35);
+      return {
+        cat: 'Математика (Расчёт)',
+        type: 'text',
+        q: `Вычислите курс корабля: ${a} × ${b} = ?`,
+        ans: [String(a * b)],
+        info: `${a} × ${b} = ${a * b}.`
+      };
+    } else if (mode === 1) {
+      const v = 5 + Math.floor(rng() * 15); // km/s
+      const t = 10 + Math.floor(rng() * 20); // s
+      const dist = v * t;
+      const wrong1 = dist + 10;
+      const wrong2 = Math.max(5, dist - 15);
+      const wrong3 = dist + 25;
+      const opts = [String(dist), String(wrong1), String(wrong2), String(wrong3)];
+      // shuffle
+      for (let i = opts.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [opts[i], opts[j]] = [opts[j], opts[i]];
+      }
+      return {
+        cat: 'Физика (Орбита)',
+        type: 'quiz',
+        q: `Космический зонд летит со скоростью ${v} км/с. Какое расстояние он пройдёт за ${t} секунд?`,
+        opts: opts.map(o => o + ' км'),
+        ans: opts.indexOf(String(dist)),
+        info: `S = v × t = ${v} × ${t} = ${dist} км.`
+      };
+    } else {
+      const base = 2 + Math.floor(rng() * 4);
+      const exp = 3 + Math.floor(rng() * 4);
+      const val = Math.pow(base, exp);
+      return {
+        cat: 'Математика (Степень)',
+        type: 'text',
+        q: `Чему равно ${base} в степени ${exp}?`,
+        ans: [String(val)],
+        info: `${base}^${exp} = ${val}.`
+      };
+    }
+  }
+
+  // --- Game State ---
+  const urlParams = new URLSearchParams(window.location.search);
+  let roomSeed = urlParams.get('room') || ('UNIVERSE-' + Math.floor(1000 + Math.random() * 9000));
+  let gameMode = 'hotseat'; // 'hotseat' | 'ai'
+  let currentTurn = 1; // 1 or 2
+
+  const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+  const p1Name = tgUser ? (tgUser.first_name || 'Игрок 1') : 'Игрок 1';
+
+  let players = {
+    1: { name: p1Name, score: 0, color: '#38bdf8' },
+    2: { name: 'Игрок 2', score: 0, color: '#f43f5e' }
+  };
+
+  let nodes = [];
+  let links = [];
+  let bgStars = [];
+  let activeNode = null;
+
+  // Camera
+  let cam = { x: 0, y: 0, zoom: 1 };
+  const WORLD_SIZE = 2600;
+
+  function generateUniverse(seed) {
+    const rng = makeRng(seed);
+    nodes = [];
+    links = [];
+    bgStars = [];
+
+    // Background stars
+    for (let i = 0; i < 420; i++) {
+      bgStars.push({
+        x: (rng() - 0.5) * WORLD_SIZE * 1.6,
+        y: (rng() - 0.5) * WORLD_SIZE * 1.6,
+        r: 0.5 + rng() * 1.8,
+        a: 0.25 + rng() * 0.75,
+        twinkle: rng() * Math.PI * 2
+      });
+    }
+
+    // Generate 55 Points of Interest
+    const count = 55;
+    for (let i = 0; i < count; i++) {
+      const t = OBJECT_TYPES[Math.floor(rng() * OBJECT_TYPES.length)];
+      let x, y, tries = 0;
+      do {
+        const angle = rng() * Math.PI * 2;
+        const dist = 120 + Math.pow(rng(), 0.72) * (WORLD_SIZE * 0.45);
+        x = Math.cos(angle) * dist;
+        y = Math.sin(angle) * dist;
+        tries++;
+      } while (tries < 30 && nodes.some(n => Math.hypot(n.x - x, n.y - y) < 110));
+
+      const q = i < QUESTIONS.length ? QUESTIONS[i] : generateProceduralQuestion(rng);
+      nodes.push({
+        id: i,
+        x, y,
+        type: t,
+        label: `${t.name} #${i + 1}`,
+        owner: 0, // 0 = neutral, 1 = p1, 2 = p2
+        question: q,
+        phase: rng() * Math.PI * 2
+      });
+    }
+
+    // Connect nearby nodes with constellation lines
+    for (let i = 0; i < nodes.length; i++) {
+      const nearest = nodes
+        .map((n, idx) => ({ idx, d: Math.hypot(n.x - nodes[i].x, n.y - nodes[i].y) }))
+        .filter(o => o.idx !== i && o.d < 340)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 2);
+      for (const n of nearest) {
+        if (!links.some(l => (l[0] === i && l[1] === n.idx) || (l[0] === n.idx && l[1] === i))) {
+          links.push([i, n.idx]);
+        }
+      }
+    }
+
+    players[1].score = 0;
+    players[2].score = 0;
+    currentTurn = 1;
+    cam = { x: 0, y: 0, zoom: 0.85 };
+    updateHUD();
+  }
+
+  // --- Canvas Rendering ---
+  const canvas = document.getElementById('universeCanvas');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0;
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function drawObject(c, x, y, type, owner, time, scale = 1) {
+    c.save();
+    c.translate(x, y);
+    c.scale(scale, scale);
+
+    const r = type.radius;
+    // Ownership halo
+    if (owner !== 0) {
+      const col = owner === 1 ? '#38bdf8' : '#f43f5e';
+      c.beginPath();
+      c.arc(0, 0, r + 9 + Math.sin(time * 3) * 2, 0, Math.PI * 2);
+      c.strokeStyle = col;
+      c.lineWidth = 2.5;
+      c.stroke();
+
+      c.beginPath();
+      c.arc(0, 0, r + 14, 0, Math.PI * 2);
+      c.fillStyle = owner === 1 ? 'rgba(56,189,248,0.14)' : 'rgba(244,63,94,0.14)';
+      c.fill();
+    }
+
+    // Specific procedural visuals
+    if (type.id === 'planet') {
+      const g = c.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+      g.addColorStop(0, '#7dd3fc');
+      g.addColorStop(1, '#0369a1');
+      c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fillStyle = g; c.fill();
+      c.beginPath(); c.ellipse(0, 0, r * 1.55, r * 0.42, -0.35, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(186,230,253,0.65)'; c.lineWidth = 2; c.stroke();
+    } else if (type.id === 'star' || type.id === 'neutron' || type.id === 'quasar') {
+      const grad = c.createRadialGradient(0, 0, 2, 0, 0, r * 1.6);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.4, type.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      c.beginPath(); c.arc(0, 0, r * 1.6, 0, Math.PI * 2); c.fillStyle = grad; c.fill();
+      if (type.id === 'quasar') {
+        c.beginPath(); c.moveTo(0, -r * 2.1); c.lineTo(0, r * 2.1);
+        c.strokeStyle = 'rgba(251,146,60,0.85)'; c.lineWidth = 3; c.stroke();
+      }
+    } else if (type.id === 'galaxy') {
+      c.rotate(time * 0.4);
+      for (let arm = 0; arm < 2; arm++) {
+        c.rotate(Math.PI);
+        c.beginPath();
+        for (let t = 0; t < 18; t++) {
+          const ang = t * 0.25;
+          const rad = t * 1.25;
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (t === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.strokeStyle = 'rgba(165,180,252,0.7)'; c.lineWidth = 2.2; c.stroke();
+      }
+    } else {
+      c.beginPath();
+      c.arc(0, 0, r, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      c.fill();
+      c.strokeStyle = type.color;
+      c.lineWidth = 2;
+      c.stroke();
+      c.font = `${Math.round(r * 1.1)}px sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(type.icon, 0, 1);
+    }
+
+    c.restore();
+  }
+
+  function render(now) {
+    const time = now * 0.001;
+    ctx.clearRect(0, 0, W, H);
+
+    // Deep space gradient
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.5, 40, W * 0.5, H * 0.5, Math.max(W, H));
+    bg.addColorStop(0, '#0b1228');
+    bg.addColorStop(1, '#03050d');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(cam.zoom, cam.zoom);
+    ctx.translate(-cam.x, -cam.y);
+
+    // Stars
+    for (const s of bgStars) {
+      const alpha = s.a * (0.65 + 0.35 * Math.sin(time * 1.5 + s.twinkle));
+      ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Links
+    ctx.lineWidth = 1.2 / cam.zoom;
+    ctx.strokeStyle = 'rgba(100, 160, 255, 0.16)';
+    for (const [a, b] of links) {
+      ctx.beginPath();
+      ctx.moveTo(nodes[a].x, nodes[a].y);
+      ctx.lineTo(nodes[b].x, nodes[b].y);
+      ctx.stroke();
+    }
+
+    // Nodes
+    for (const n of nodes) {
+      drawObject(ctx, n.x, n.y, n.type, n.owner, time + n.phase, 1);
+      if (cam.zoom > 0.65) {
+        ctx.fillStyle = 'rgba(226,232,240,0.85)';
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${n.type.points}⭐`, n.x, n.y + n.type.radius + 16);
+      }
+    }
+
+    ctx.restore();
+    requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+
+  // --- Pan / Zoom / Click ---
+  let isDragging = false;
+  let dragMoved = false;
+  let lastPos = { x: 0, y: 0 };
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: (sx - W / 2) / cam.zoom + cam.x,
+      y: (sy - H / 2) / cam.zoom + cam.y
+    };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    isDragging = true;
+    dragMoved = false;
+    lastPos = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - lastPos.x;
+    const dy = e.clientY - lastPos.y;
+    if (Math.hypot(dx, dy) > 4) dragMoved = true;
+    cam.x -= dx / cam.zoom;
+    cam.y -= dy / cam.zoom;
+    lastPos = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (!isDragging) return;
+    isDragging = false;
+    if (!dragMoved) {
+      const wp = screenToWorld(e.clientX, e.clientY);
+      const hit = nodes.find(n => Math.hypot(n.x - wp.x, n.y - wp.y) <= n.type.radius + 14);
+      if (hit) openQuestion(hit);
+    }
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    cam.zoom = Math.min(2.4, Math.max(0.35, cam.zoom * factor));
+  }, { passive: false });
+
+  document.getElementById('btnZoomIn').onclick = () => cam.zoom = Math.min(2.4, cam.zoom * 1.2);
+  document.getElementById('btnZoomOut').onclick = () => cam.zoom = Math.max(0.35, cam.zoom * 0.82);
+  document.getElementById('btnCenter').onclick = () => { cam.x = 0; cam.y = 0; cam.zoom = 0.85; };
+
+  // --- HUD & Toast ---
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2400);
+  }
+
+  function updateHUD() {
+    document.getElementById('nameP1').textContent = players[1].name;
+    document.getElementById('nameP2').textContent = players[2].name;
+    document.getElementById('scoreP1').textContent = players[1].score;
+    document.getElementById('scoreP2').textContent = players[2].score;
+
+    document.getElementById('badgeP1').classList.toggle('active-p1', currentTurn === 1);
+    document.getElementById('badgeP2').classList.toggle('active-p2', currentTurn === 2);
+    document.getElementById('turnLabel').textContent = players[currentTurn].name;
+
+    const captured = nodes.filter(n => n.owner !== 0).length;
+    document.getElementById('capturedCount').textContent = `${captured} / ${nodes.length} точек`;
+  }
+
+  // --- Question Modal ---
+  const qModal = document.getElementById('questionModal');
+  const qPreview = document.getElementById('objPreviewCanvas');
+  const qPrevCtx = qPreview.getContext('2d');
+
+  function openQuestion(node) {
+    if (node.owner === currentTurn) {
+      showToast('Эта точка уже принадлежит вам!');
+      return;
+    }
+    activeNode = node;
+    const isIntercept = node.owner !== 0 && node.owner !== currentTurn;
+    const reward = isIntercept ? Math.round(node.type.points * 1.5) : node.type.points;
+
+    document.getElementById('qObjBadge').textContent = `${node.type.icon} ${node.type.name}` + (isIntercept ? ' (ПЕРЕХВАТ!)' : '');
+    document.getElementById('qCategory').textContent = node.question.cat;
+    document.getElementById('qReward').textContent = `+${reward} очков`;
+    document.getElementById('qText').textContent = node.question.q;
+
+    qPrevCtx.clearRect(0, 0, qPreview.width, qPreview.height);
+    drawObject(qPrevCtx, qPreview.width / 2, qPreview.height / 2, node.type, node.owner, 1.2, 1.5);
+
+    const box = document.getElementById('qInteractive');
+    const resBox = document.getElementById('qResult');
+    resBox.className = 'result-box';
+    resBox.innerHTML = '';
+    box.innerHTML = '';
+
+    const q = node.question;
+    if (q.type === 'quiz') {
+      const list = document.createElement('div');
+      list.className = 'options-list';
+      q.opts.forEach((opt, idx) => {
+        const b = document.createElement('button');
+        b.className = 'opt-btn';
+        b.textContent = opt;
+        b.onclick = () => finishAnswer(idx === q.ans, reward, q.info, b, list);
+        list.appendChild(b);
+      });
+      box.appendChild(list);
+    } else if (q.type === 'text') {
+      const row = document.createElement('div');
+      row.className = 'input-row';
+      const inp = document.createElement('input');
+      inp.className = 'text-input';
+      inp.placeholder = 'Введите ответ...';
+      const btn = document.createElement('button');
+      btn.className = 'primary-btn';
+      btn.textContent = 'Ответить';
+      btn.onclick = () => {
+        const val = inp.value.trim().toLowerCase();
+        if (!val) return;
+        const ok = q.ans.some(a => val === a.toLowerCase());
+        finishAnswer(ok, reward, q.info);
+      };
+      row.appendChild(inp);
+      row.appendChild(btn);
+      box.appendChild(row);
+    } else if (q.type === 'precision') {
+      const wrap = document.createElement('div');
+      wrap.className = 'slider-wrap';
+      const valEl = document.createElement('div');
+      valEl.className = 'slider-val';
+      const mid = ((q.min + q.max) / 2).toFixed(q.step < 1 ? 1 : 0);
+      valEl.textContent = `${mid} ${q.unit}`;
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = q.min; slider.max = q.max; slider.step = q.step; slider.value = mid;
+      slider.oninput = () => { valEl.textContent = `${slider.value} ${q.unit}`; };
+      const btn = document.createElement('button');
+      btn.className = 'primary-btn';
+      btn.style.width = '100%';
+      btn.textContent = 'Зафиксировать точность';
+      btn.onclick = () => {
+        const diff = Math.abs(parseFloat(slider.value) - q.ans);
+        const ok = diff <= q.tol;
+        finishAnswer(ok, reward, `${q.info} Ваш ответ: ${slider.value} ${q.unit}.`);
+      };
+      wrap.appendChild(valEl);
+      wrap.appendChild(slider);
+      box.appendChild(wrap);
+      box.appendChild(btn);
+    }
+
+    qModal.classList.add('open');
+  }
+
+  let answeredLock = false;
+  function finishAnswer(isCorrect, reward, info, clickedBtn = null, listEl = null) {
+    if (answeredLock) return;
+    answeredLock = true;
+
+    if (clickedBtn && listEl) {
+      clickedBtn.classList.add(isCorrect ? 'correct' : 'wrong');
+    }
+
+    const resBox = document.getElementById('qResult');
+    if (isCorrect) {
+      activeNode.owner = currentTurn;
+      players[currentTurn].score += reward;
+      saveLeaderboard(players[currentTurn].name, players[currentTurn].score);
+      resBox.className = 'result-box show ok';
+      resBox.innerHTML = `<strong>✅ Точка захвачена! (+${reward} очков)</strong><br>${info}`;
+    } else {
+      resBox.className = 'result-box show bad';
+      resBox.innerHTML = `<strong>❌ Промах! Точка осталась свободной.</strong><br>${info}`;
+    }
+
+    updateHUD();
+
+    setTimeout(() => {
+      qModal.classList.remove('open');
+      answeredLock = false;
+      nextTurn();
+    }, 1700);
+  }
+
+  function nextTurn() {
+    currentTurn = currentTurn === 1 ? 2 : 1;
+    updateHUD();
+    if (gameMode === 'ai' && currentTurn === 2) {
+      setTimeout(runAITurn, 700);
+    }
+  }
+
+  function runAITurn() {
+    const candidates = nodes.filter(n => n.owner !== 2);
+    if (!candidates.length) return;
+    const target = candidates[Math.floor(Math.random() * candidates.length)];
+    const success = Math.random() < 0.65;
+    if (success) {
+      const reward = target.owner === 1 ? Math.round(target.type.points * 1.5) : target.type.points;
+      target.owner = 2;
+      players[2].score += reward;
+      showToast(`🤖 Командор ИИ захватил: ${target.type.name} (+${reward})`);
+    } else {
+      showToast(`🤖 Командор ИИ ошибся на объекте ${target.type.name}`);
+    }
+    currentTurn = 1;
+    updateHUD();
+  }
+
+  document.getElementById('closeQModal').onclick = () => {
+    qModal.classList.remove('open');
+    answeredLock = false;
+  };
+
+  // --- Leaderboard ---
+  function saveLeaderboard(name, score) {
+    const data = JSON.parse(localStorage.getItem('space_conquest_lb') || '{}');
+    if (!data[name] || score > data[name]) data[name] = score;
+    localStorage.setItem('space_conquest_lb', JSON.stringify(data));
+  }
+
+  document.getElementById('btnLeaderboard').onclick = () => {
+    const data = JSON.parse(localStorage.getItem('space_conquest_lb') || '{}');
+    data[players[1].name] = Math.max(data[players[1].name] || 0, players[1].score);
+    data[players[2].name] = Math.max(data[players[2].name] || 0, players[2].score);
+    const sorted = Object.entries(data).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const list = document.getElementById('lbList');
+    list.innerHTML = sorted.length
+      ? sorted.map(([n, s], i) => `<div class="lb-row"><span class="lb-rank">#${i + 1}</span><span style="flex:1;font-weight:600;">${n}</span><strong style="color:var(--gold);">${s} ⭐</strong></div>`).join('')
+      : '<div style="color:var(--muted);font-size:13px;">Пока нет записей. Захватите первую точку!</div>';
+    document.getElementById('lbModal').classList.add('open');
+  };
+  document.getElementById('closeLbModal').onclick = () => document.getElementById('lbModal').classList.remove('open');
+
+  // --- Menu & Invite ---
+  const menuModal = document.getElementById('menuModal');
+  document.getElementById('btnMenu').onclick = () => {
+    document.getElementById('roomCodeInput').value = roomSeed;
+    menuModal.classList.add('open');
+  };
+  document.getElementById('closeMenuModal').onclick = () => menuModal.classList.remove('open');
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.tab;
+      ['modes', 'invite', 'about'].forEach(t => {
+        document.getElementById('tab-' + t).style.display = t === tab ? 'block' : 'none';
+      });
+    };
+  });
+
+  document.getElementById('modeHotseat').onclick = () => {
+    gameMode = 'hotseat';
+    players[2].name = 'Игрок 2';
+    menuModal.classList.remove('open');
+    updateHUD();
+    showToast('Режим: Дуэль на одном экране');
+  };
+  document.getElementById('modeAI').onclick = () => {
+    gameMode = 'ai';
+    players[2].name = 'Командор ИИ';
+    menuModal.classList.remove('open');
+    updateHUD();
+    showToast('Режим: Против Командора ИИ');
+  };
+  document.getElementById('btnNewUniverse').onclick = () => {
+    roomSeed = 'UNIVERSE-' + Math.floor(1000 + Math.random() * 9000);
+    generateUniverse(roomSeed);
+    menuModal.classList.remove('open');
+    showToast('Создана новая карта вселенной!');
+  };
+
+  document.getElementById('btnCopyRoom').onclick = () => {
+    const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(roomSeed)}`;
+    navigator.clipboard?.writeText(url);
+    showToast('Ссылка на сектор скопирована!');
+  };
+  document.getElementById('btnShareTg').onclick = () => {
+    const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(roomSeed)}`;
+    const text = `Присоединяйся к захвату Вселенной! Сектор: ${roomSeed}`;
+    window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`, '_blank');
+  };
+
+  // Init
+  generateUniverse(roomSeed);
+})();
+</script>
+</body>
+</html>
