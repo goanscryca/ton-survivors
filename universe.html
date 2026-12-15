@@ -529,7 +529,9 @@
         tries++;
       } while (tries < 30 && nodes.some(n => Math.hypot(n.x - x, n.y - y) < 95));
 
-      const q = i < pool.length ? pool[i] : generateProceduralQuestion(rng);
+      const q = (typeof window.getUniverseQuestion === 'function')
+        ? window.getUniverseQuestion(rng, i)
+        : (i < pool.length ? pool[i] : generateProceduralQuestion(rng));
       nodes.push({
         id: i,
         x, y,
